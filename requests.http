@@ -1,0 +1,166 @@
+# Запити до API «Кав'ярні» для HTTP Client (VS Code REST Client / WebStorm).
+# Виконуйте ЗГОРИ ВНИЗ: блоки > {% … %} зберігають токени та id у змінні.
+
+@baseUrl = http://localhost:3000
+@api = http://localhost:3000/api/v1
+
+### Стан сервера й бази
+GET {{baseUrl}}/health
+
+### Вхід як USER → зберігаємо токен
+POST {{api}}/auth/sign-in
+Content-Type: application/json
+
+{ "email": "user@cafes.test", "password": "UserPass123" }
+
+> {%
+    client.global.set('userToken', response.body.token);
+    client.test('200 і токен', () => client.assert(response.status === 200 && !!response.body.token));
+%}
+
+### Вхід як ADMIN → зберігаємо токен
+POST {{api}}/auth/sign-in
+Content-Type: application/json
+
+{ "email": "admin@cafes.test", "password": "AdminPass123" }
+
+> {% client.global.set('adminToken', response.body.token); %}
+
+### Неправильний пароль → 401
+POST {{api}}/auth/sign-in
+Content-Type: application/json
+
+{ "email": "user@cafes.test", "password": "wrong-password" }
+
+### Реєстрація нового користувача → 201 (повторний запуск → 409)
+POST {{api}}/auth/sign-up
+Content-Type: application/json
+
+{ "email": "student@lnu.edu.ua", "password": "StudentPass1" }
+
+### Спроба зареєструватися адміністратором → 400 (поле role невідоме)
+POST {{api}}/auth/sign-up
+Content-Type: application/json
+
+{ "email": "hacker@lnu.edu.ua", "password": "HackerPass1", "role": "ADMIN" }
+
+### Хто я (за токеном)
+GET {{api}}/auth/me
+Authorization: Bearer {{userToken}}
+
+### Оновлення токена → 200, новий токен і в тілі, і в заголовку Authorization
+POST {{api}}/auth/refresh-token
+Authorization: Bearer {{userToken}}
+
+> {%
+    client.test('Authorization у відповіді', () =>
+        client.assert(response.headers.valueOf('Authorization') === `Bearer ${response.body.token}`));
+%}
+
+### Список: перша сторінка (масив + заголовок X-Total-Count)
+GET {{api}}/cafes?limit=5
+
+> {%
+    client.global.set('cafeId', response.body[0].id);
+    client.test('X-Total-Count є', () => client.assert(Number(response.headers.valueOf('X-Total-Count')) > 0));
+%}
+
+### Сортування й пагінація: найвищий рейтинг, друга сторінка
+GET {{api}}/cafes?sort=rating&order=desc&limit=5&offset=5
+
+### Фільтри: пошук, місто, місця для сидіння, мінімальний рейтинг
+GET {{api}}/cafes?search=кава&cityId=1&hasSeating=true&ratingMin=3
+
+### Кількість із тими самими фільтрами
+GET {{api}}/cafes/count?search=кава&cityId=1
+
+### Некоректні query → 400 з переліком полів
+GET {{api}}/cafes?limit=1000&offset=-1&sort=password_hash&order=up
+
+### Одна кав'ярня
+GET {{api}}/cafes/{{cafeId}}
+
+### Неіснуюча кав'ярня → 404
+GET {{api}}/cafes/00000000-0000-4000-8000-000000000000
+
+### Некоректний id → 400
+GET {{api}}/cafes/abc
+
+### Створення без токена → 401
+POST {{api}}/cafes
+Content-Type: application/json
+
+{ "name": "Без токена", "address": "вул. Тестова, 1", "cityId": 1 }
+
+### Створення → 201 + Location
+POST {{api}}/cafes
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "name": "Перший Сніг Кава",
+  "description": "Затишна кав'ярня з гарячими напоями.",
+  "address": "вул. Зимова, 15",
+  "cityId": 1,
+  "hasSeating": true
+}
+
+> {%
+    client.global.set('newCafeId', response.body.id);
+    client.test('201 + Location', () => client.assert(response.status === 201 && !!response.headers.valueOf('Location')));
+%}
+
+### Та сама назва в іншому регістрі → 409
+POST {{api}}/cafes
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "name": "ПЕРШИЙ СНІГ КАВА", "address": "вул. Зимова, 15", "cityId": 1 }
+
+### Невалідне тіло → 400
+POST {{api}}/cafes
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "name": "",
+  "address": "",
+  "cityId": "три",
+  "isAdmin": true
+}
+
+### PATCH: лише оцінка → 204
+PATCH {{api}}/cafes/{{newCafeId}}
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{ "rating": 5 }
+
+### PUT: повна заміна → 204
+PUT {{api}}/cafes/{{newCafeId}}
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "name": "Перший Сніг Кава (оновлена)",
+  "address": "вул. Зимова, 16",
+  "cityId": 1,
+  "hasSeating": true
+}
+
+### Перевірити результат
+GET {{api}}/cafes/{{newCafeId}}
+
+### Видалення як USER → 403
+DELETE {{api}}/cafes/{{newCafeId}}
+Authorization: Bearer {{userToken}}
+
+### Видалення як ADMIN → 204
+DELETE {{api}}/cafes/{{newCafeId}}
+Authorization: Bearer {{adminToken}}
+
+### Повторне видалення → 404
+DELETE {{api}}/cafes/{{newCafeId}}
+
+### Міста (довідник)
+GET {{api}}/cities

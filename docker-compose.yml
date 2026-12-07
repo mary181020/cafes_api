@@ -1,0 +1,29 @@
+# PostgreSQL для розробки.
+#   docker compose up -d      — запустити у фоні
+#   docker compose down       — зупинити (дані збережуться в томі pgdata)
+#   docker compose down -v    — зупинити й ВИДАЛИТИ дані
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: cafes-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cafes_user
+      POSTGRES_PASSWORD: cafes_dev_password
+      POSTGRES_DB: cafes_db
+      # Українське сортування (Ґ після Г, Є після Е, І після И) через ICU.
+      # Діє лише під час ПЕРШОГО створення бази (порожній том).
+      POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=uk-UA
+    ports:
+      - '5433:5432'
+    volumes:
+      # Для образів 18+ — саме /var/lib/postgresql
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U cafes_user -d cafes_db']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:

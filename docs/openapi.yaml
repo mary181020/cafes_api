@@ -1,0 +1,352 @@
+openapi: 3.1.0
+
+info:
+  title: Кав'ярні API
+  version: 1.0.0
+  description: |
+    Навчальний REST API каталогу кав'ярень та міст.
+    GET-запити публічні; POST, PUT, PATCH — з токеном; DELETE — лише ADMIN.
+    Токен: POST /auth/sign-in → кнопка «Authorize» → вставте значення token.
+
+servers:
+  - url: /api/v1
+    description: Цей сервер
+
+tags:
+  - name: Cafes
+    description: Кав'ярні (головна сутність)
+  - name: Cities
+    description: Міста (довідник)
+  - name: Auth
+    description: Реєстрація та вхід
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    CafeId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Search:
+      name: search
+      in: query
+      description: Частковий збіг у назві, без урахування регістру
+      schema: { type: string, maxLength: 100 }
+    CityId:
+      name: cityId
+      in: query
+      schema: { type: integer, minimum: 1 }
+    HasSeating:
+      name: hasSeating
+      in: query
+      schema: { type: string, enum: ['true', 'false'] }
+    RatingMin:
+      name: ratingMin
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 5 }
+
+  schemas:
+    Cafe:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: Сонячна Хвилина }
+        description: { type: [string, 'null'], example: Затишна кав'ярня з авторською кавою }
+        address: { type: string, example: просп. Свободи, 12 }
+        city:
+          type: object
+          properties:
+            id: { type: integer, example: 1 }
+            name: { type: string, example: Львів }
+            region: { type: [string, 'null'], example: Львівська область }
+        rating: { type: [integer, 'null'], minimum: 1, maximum: 5, example: 5 }
+        hasSeating: { type: boolean, example: true }
+        websiteUrl: { type: [string, 'null'], format: uri }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    CafeInput:
+      type: object
+      additionalProperties: false
+      required: [name, address, cityId]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200, example: Тестова кав'ярня }
+        description: { type: [string, 'null'], maxLength: 2000 }
+        address: { type: string, minLength: 1, maxLength: 300, example: вул. Тестова, 1 }
+        cityId: { type: integer, minimum: 1, example: 1 }
+        rating: { type: [integer, 'null'], minimum: 1, maximum: 5, example: 5 }
+        hasSeating: { type: boolean, default: true }
+        websiteUrl: { type: [string, 'null'], format: uri, maxLength: 500 }
+
+    CafePatch:
+      description: Будь-яка підмножина полів CafeInput (хоча б одне)
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        address: { type: string }
+        cityId: { type: integer }
+        rating: { type: [integer, 'null'] }
+        hasSeating: { type: boolean }
+        websiteUrl: { type: [string, 'null'] }
+
+    City:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        name: { type: string, example: Львів }
+        region: { type: [string, 'null'], example: Львівська область }
+        cafeCount: { type: integer, example: 6 }
+        createdAt: { type: string, format: date-time }
+
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: user@cafes.test }
+        password: { type: string, minLength: 8, example: UserPass123 }
+
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        role: { type: string, enum: [USER, ADMIN] }
+        createdAt: { type: string, format: date-time }
+
+    AuthResult:
+      type: object
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        token: { type: string, description: 'JWT (HS256), payload { sub, role, iat, exp }' }
+
+    Error:
+      type: object
+      properties:
+        status: { type: integer, example: 400 }
+        message: { type: string, example: Помилка валідації }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string, example: name }
+              message: { type: string, example: Назва обов'язкова }
+        path: { type: string }
+        timestamp: { type: string, format: date-time }
+
+  responses:
+    BadRequest:
+      description: Некоректні вхідні дані
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthorized:
+      description: Немає токена або він недійсний
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Недостатньо прав (потрібна роль ADMIN)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Ресурс не знайдено
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: Конфлікт (наприклад, кав'ярня з такою назвою вже є)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+paths:
+  /cafes:
+    get:
+      tags: [Cafes]
+      summary: Список кав'ярень (пагінація, сортування, фільтри)
+      parameters:
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/CityId'
+        - $ref: '#/components/parameters/HasSeating'
+        - $ref: '#/components/parameters/RatingMin'
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [name, rating, createdAt]
+            default: name
+        - name: order
+          in: query
+          schema: { type: string, enum: [asc, desc], default: asc }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: Масив кав'ярень; загальна кількість — у заголовку X-Total-Count
+          headers:
+            X-Total-Count: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Cafe' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    post:
+      tags: [Cafes]
+      summary: Створити кав'ярню
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CafeInput' } } }
+      responses:
+        '201':
+          description: Створено
+          headers:
+            Location: { schema: { type: string }, description: URL створеної кав'ярні }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Cafe' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /cafes/count:
+    get:
+      tags: [Cafes]
+      summary: Кількість кав'ярень із тими самими фільтрами
+      parameters:
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/CityId'
+        - $ref: '#/components/parameters/HasSeating'
+        - $ref: '#/components/parameters/RatingMin'
+      responses:
+        '200':
+          description: Кількість
+          content:
+            application/json:
+              schema: { type: object, properties: { total: { type: integer, example: 60 } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /cafes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/CafeId'
+    get:
+      tags: [Cafes]
+      summary: Одна кав'ярня разом із містом
+      responses:
+        '200':
+          description: Успіх
+          content: { application/json: { schema: { $ref: '#/components/schemas/Cafe' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Cafes]
+      summary: Замінити кав'ярню повністю
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CafeInput' } } }
+      responses:
+        '204': { description: Оновлено }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    patch:
+      tags: [Cafes]
+      summary: Змінити лише передані поля
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CafePatch' } } }
+      responses:
+        '204': { description: Оновлено }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Cafes]
+      summary: Видалити кав'ярню (лише ADMIN)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Видалено }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /cities:
+    get:
+      tags: [Cities]
+      summary: Усі міста з кількістю кав'ярень
+      responses:
+        '200':
+          description: Успіх
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/City' } }
+
+  /auth/sign-up:
+    post:
+      tags: [Auth]
+      summary: Реєстрація (роль завжди USER)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/Credentials' } } }
+      responses:
+        '201':
+          description: Зареєстровано
+          headers:
+            Authorization:
+              description: Той самий токен у форматі `Bearer <jwt>`
+              schema: { type: string }
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuthResult' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Забагато спроб }
+
+  /auth/sign-in:
+    post:
+      tags: [Auth]
+      summary: Вхід — повертає JWT
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/Credentials' } } }
+      responses:
+        '200':
+          description: Успіх
+          headers:
+            Authorization:
+              description: Той самий токен у форматі `Bearer <jwt>`
+              schema: { type: string }
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuthResult' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { description: Забагато спроб }
+
+  /auth/refresh-token:
+    post:
+      tags: [Auth]
+      summary: Обміняти ще дійсний токен на новий
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Новий токен
+          headers:
+            Authorization:
+              description: Той самий токен у форматі `Bearer <jwt>`
+              schema: { type: string }
+          content: { application/json: { schema: { $ref: '#/components/schemas/AuthResult' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Поточний користувач за токеном
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Успіх
+          content: { application/json: { schema: { $ref: '#/components/schemas/User' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
