@@ -1,4 +1,3 @@
-cat << 'EOF' > README.md
 # Кав'ярні API — Завдання №4
 
 RESTful web service на **Node.js + Express + PostgreSQL** для каталогу кав'ярень та міст: шарова архітектура, валідація Zod, автентифікація JWT із ролями `USER`/`ADMIN`, міграції, seed, документація OpenAPI (Swagger UI) та інтеграційні тести.
@@ -29,7 +28,7 @@ RESTful web service на **Node.js + Express + PostgreSQL** для катало�
 | POST | `/cafes` | токен | 201 + `Location` | 400, 401, 409 |
 | PUT | `/cafes/:id` | токен | 204 | 400, 401, 404, 409 |
 | PATCH | `/cafes/:id` | токен | 204 | 400, 401, 404, 409 |
-| DELETE | `/albums` / `/cafes/:id` | ADMIN | 204 | 401, 403, 404 |
+| DELETE | `/cafes/:id` | ADMIN | 204 | 401, 403, 404 |
 | GET | `/cities` | публічний | 200 | — |
 | POST | `/auth/sign-up` | публічний | 201 `{ user, token }` | 400, 409, 429 |
 | POST | `/auth/sign-in` | публічний | 200 `{ user, token }` | 400, 401, 429 |
@@ -52,8 +51,10 @@ npm run seed
 npm run dev
 ```
 ## Автоматичні тести (один раз створити тестову базу cafes_test, далі — npm test):
+```Bash
 docker exec -it cafes-db createdb -U cafes_user cafes_test
 npm test
+```
 ### Перевірка якості коду й тестів
 ```Bash
 npm run lint && npm run format:check && npm test 
